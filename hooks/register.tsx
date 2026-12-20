@@ -1,4 +1,4 @@
-import type { Register, ThemeMessageRule, ThemeSetArgs } from 'claude-code'
+import type { EngineInterface, Register, ThemeMessageRule, ThemeSetArgs } from 'claude-code'
 
 import { makeColors } from './make-colors.js'
 import { SCENE } from './scene'
@@ -40,28 +40,54 @@ const LOOK: ThemeSetArgs = {
   },
 }
 
-export const register: Register = on => {
-  on('session.start', async ($, e, next) => {
-    const unpainted = problems.find(line => line.startsWith("Desktop won't paint"))
+// Sets the look. A session can start before the app's window attaches, and
+// then there is nothing to draw the theme on: this does nothing, and the
+// `session.attach` hook below sets the look once the app joins.
+async function applyLook($: EngineInterface): Promise<void> {
+  const surfaces = await $.session.surfaces()
 
-    if (unpainted !== undefined) {
-      $.ui.toast(unpainted)
-    }
-    let set
+  if (!surfaces.some(s => s === 'desktop' || s === 'mobile')) {
+    return
+  }
+  const unpainted = problems.find(line => line.startsWith("Desktop won't paint"))
 
-    try {
-      set = await $.theme.set(LOOK)
-    } catch (error) {
-      // A build that refuses `style` still gets the backdrop and colours.
-      $.ui.log(String(error))
-      set = await $.theme.set(BASE)
-    }
+  if (unpainted !== undefined) {
+    $.ui.toast(unpainted)
+  }
+
+  try {
+    const set = await $.theme.set(LOOK)
 
     if (!set.isDrawn) {
-      $.ui.status(set.reason)
+      $.ui.log(`monet-fog: theme not drawn: ${set.reason}`)
     }
+  } catch (error) {
+    // A build that refuses `style` still gets the backdrop and colours.
+    $.ui.log(`monet-fog: ${String(error)}`)
+
+    try {
+      await $.theme.set(BASE)
+    } catch (again) {
+      $.ui.log(`monet-fog: ${String(again)}`)
+    }
+  }
+}
+
+export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    await applyLook($)
 
     return next(e)
+  })
+
+  on('session.attach', async ($, e, next) => {
+    const result = await next(e)
+
+    if (e.surface === 'desktop' || e.surface === 'mobile') {
+      await applyLook($)
+    }
+
+    return result
   })
 
   on('ui.render', { component: 'Backdrop' }, ($, e, next) => {
