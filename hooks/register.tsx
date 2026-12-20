@@ -4,10 +4,13 @@ import { makeColors } from './make-colors.js'
 import { SCENE } from './scene'
 
 // Panels in the tower's dusty blue-lavender, so the sidebar frames the painting.
-// Monet's sun-orange is the accent.
+// Monet's sun-orange is the accent. Text is 8:1 or better on every panel, and
+// `contrast: 'more'` asks for strong borders, so the look holds with the app's
+// higher-contrast setting on: a mod is not told whether it is.
 const { theme, problems } = makeColors({
   label: 'Monet fog',
   only: 'light',
+  contrast: 'more',
   roles: { accent: '#c4562a', danger: '#b3392f', success: '#4e7d3a', warning: '#a86f14', pro: '#6d4f94' },
   light: {
     gray: {
@@ -15,67 +18,101 @@ const { theme, problems } = makeColors({
         'surface-0': '#d0d0eb',
         'surface-1': '#dddcf2',
         'surface-2': '#eae9f8',
-        'text-primary': '#232038',
-        'text-secondary': '#3f3b58',
-        'text-muted': '#4f4b69',
+        'text-primary': '#1b1830',
+        'text-secondary': '#2e2a48',
+        'text-muted': '#36324f',
       },
     },
   },
 })
 
-// No blur: the pixels stay crisp. The words sit on their own cards instead.
+// No blur: the pixels stay crisp. The words sit on their own solid cards instead.
 const BASE: ThemeSetArgs = {
   colors: theme,
   backdrop: { scene: 'monet-fog', glass: { blur: 0, tint: '#e9e6f2', opacity: 0.2 } },
 }
 
-const card: ThemeMessageRule = { color: '#232038', radius: 10, padding: 14, shadow: { y: 2, blur: 10, color: '#3a33602e' } }
+const card: ThemeMessageRule = { color: '#1b1830', radius: 10, padding: 14, shadow: { y: 2, blur: 10, color: '#3a33602e' } }
 
 const LOOK: ThemeSetArgs = {
   ...BASE,
   style: {
-    UserMessage: { ...card, backgroundColor: '#fbefe7f2' }, // warm, like the sun on the water
-    AssistantMessage: { ...card, backgroundColor: '#f3f1f8f2' }, // cool, like the fog
-    ToolUse: { color: '#2b2744', backgroundColor: '#eeecf5e6', radius: 6, paddingX: 8 },
+    UserMessage: { ...card, backgroundColor: '#fbefe7' }, // warm, like the sun on the water
+    AssistantMessage: { ...card, backgroundColor: '#f3f1f8' }, // cool, like the fog
+    ToolUse: { color: '#1b1830', backgroundColor: '#eeecf5', radius: 6, paddingX: 8 },
   },
 }
 
-// Sets the look. A session can start before the app's window attaches, and
-// then there is nothing to draw the theme on: this does nothing, and the
-// `session.attach` hook below sets the look once the app joins.
-async function applyLook($: EngineInterface): Promise<void> {
-  const surfaces = await $.session.surfaces()
+// Diagnostics: one line per attempt, kept in diag.log in the mod's folder.
+const diag: string[] = []
 
-  if (!surfaces.some(s => s === 'desktop' || s === 'mobile')) {
+async function note($: EngineInterface, line: string): Promise<void> {
+  diag.push(`${new Date().toISOString()} ${line}`)
+
+  try {
+    await $.fs.write(`${$.plugin.root}/diag.log`, `${diag.slice(-60).join('\n')}\n`)
+  } catch (error) {
+    $.ui.log(`monet-fog: diag not written: ${String(error)}`)
+  }
+}
+
+let isSet = false
+let tries = 0
+
+// Sets the look. Desktop sessions can start before the app's window can draw a
+// theme, so this is tried at start, on a timer, when a window attaches and when
+// a prompt is sent, until the app says the theme is drawn.
+async function applyLook($: EngineInterface, why: string): Promise<void> {
+  if (isSet) {
     return
   }
-  const unpainted = problems.find(line => line.startsWith("Desktop won't paint"))
+  tries += 1
+  let surfaces = 'unknown'
 
-  if (unpainted !== undefined) {
-    $.ui.toast(unpainted)
+  try {
+    surfaces = (await $.session.surfaces()).join(',') || 'none'
+  } catch (error) {
+    surfaces = `error ${String(error)}`
   }
 
   try {
     const set = await $.theme.set(LOOK)
+    isSet = set.isDrawn
 
-    if (!set.isDrawn) {
-      $.ui.log(`monet-fog: theme not drawn: ${set.reason}`)
-    }
+    await note($, `${why} #${tries} surfaces=${surfaces} isDrawn=${set.isDrawn}${set.isDrawn ? '' : ` reason=${set.reason}`}`)
   } catch (error) {
-    // A build that refuses `style` still gets the backdrop and colours.
-    $.ui.log(`monet-fog: ${String(error)}`)
+    await note($, `${why} #${tries} surfaces=${surfaces} threw ${String(error)}`)
 
     try {
-      await $.theme.set(BASE)
+      // A build that refuses `style` still gets the backdrop and colours.
+      const set = await $.theme.set(BASE)
+      isSet = set.isDrawn
+
+      await note($, `${why} #${tries} base isDrawn=${set.isDrawn}`)
     } catch (again) {
-      $.ui.log(`monet-fog: ${String(again)}`)
+      await note($, `${why} #${tries} base threw ${String(again)}`)
     }
   }
 }
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await applyLook($)
+    const unpainted = problems.find(line => line.startsWith("Desktop won't paint"))
+
+    if (unpainted !== undefined) {
+      $.ui.toast(unpainted)
+    }
+    await applyLook($, 'start')
+
+    // Keep trying for a minute in case the app's window joins later.
+    const timer = $.clock.every(1500, () => {
+      if (isSet || tries >= 40) {
+        timer.cancel()
+
+        return
+      }
+      void applyLook($, 'timer')
+    })
 
     return next(e)
   })
@@ -83,11 +120,15 @@ export const register: Register = on => {
   on('session.attach', async ($, e, next) => {
     const result = await next(e)
 
-    if (e.surface === 'desktop' || e.surface === 'mobile') {
-      await applyLook($)
-    }
+    await applyLook($, `attach:${e.surface}`)
 
     return result
+  })
+
+  on('prompt.submit', async ($, e, next) => {
+    await applyLook($, 'prompt')
+
+    return next(e)
   })
 
   on('ui.render', { component: 'Backdrop' }, ($, e, next) => {
