@@ -9,6 +9,13 @@ A Claude Code mod that turns the Claude desktop app's backdrop into a moving pix
 
 The theme is light-only, made for the painting's pale haze. The backdrop draws in the desktop and mobile apps; the terminal and editors ignore it.
 
+## Where it shows
+
+- **Local Code sessions in the desktop app:** yes, in any folder, once it is installed at the user scope.
+- **Cloud sessions:** no. They run in a container, and a mod installed on your computer does not run there.
+- **The new-session screen and the Chat tab:** no. No Claude Code session runs there, so no mod does either.
+- **With the app's higher contrast setting on:** your accessibility settings win, as they should. The app keeps the panel colours (this palette already holds text at 8:1 or better) but draws its own plain messages instead of the cards and covers the painting with solid panels.
+
 ## Install
 
 At the prompt of a terminal session:
