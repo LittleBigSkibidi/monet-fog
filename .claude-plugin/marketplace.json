@@ -1,0 +1,5 @@
+{
+  "name": "monet-fog",
+  "owner": { "name": "LittleBigSkibidi" },
+  "plugins": [{ "name": "monet-fog", "source": "./" }]
+}
