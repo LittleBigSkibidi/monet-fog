@@ -90,11 +90,13 @@ def drift(name, body, dur, direction, opacity, breathe, rise=-3):
 def main(src):
     body = painting(src)
     css = "path{fill:none;stroke-width:1}"
-    # sun glow, breathing slowly: concentric soft rings around the sun (~x 93, y 6)
+    # sun glow, breathing slowly: three see-through rings around the sun (x 93, y 6),
+    # each cut into whole pixels of the painting's grid
     sun = ""
     for r, c, op in [(13, "#ffd9a0", .18), (9, "#ffe3a8", .25), (5, "#fff0c4", .35)]:
-        sun += f'<ellipse cx="93" cy="6" rx="{r + 4}" ry="{r}" fill="{c}" opacity="{op}"/>'
-    sun = f'<g class="sun" shape-rendering="auto">{sun}</g>'
+        inside = lambda x, y: ((x + .5 - 93) / (r + 4)) ** 2 + ((y + .5 - 6) / r) ** 2 <= 1
+        sun += stroke_paths(runs_of(inside, lambda x, y: c), f' opacity="{op}"')
+    sun = f'<g class="sun">{sun}</g>'
     css += ".sun{animation:sun 9s ease-in-out infinite}@keyframes sun{0%,100%{opacity:.75}50%{opacity:1}}"
     # fog: three layers, different heights, speeds and directions
     layers = [("fa", fog_layer(1, 64, 18, .3, .8, "#cbb9da"), 75, 1, .8, 14),
